@@ -42,6 +42,7 @@ PALETTE = {
         "at": "#8b949e",
         "host": "#79c0ff",
         "diamonds": ["#f778ba", "#79c0ff", "#d2a8ff", "#7ee787"],
+        "ink": ("#ffb3c7", "#b8a6ff"),  # portrait gradient (top -> bottom)
     },
     "light": {
         "fg": "#1f2328",
@@ -53,6 +54,7 @@ PALETTE = {
         "at": "#57606a",
         "host": "#0969da",
         "diamonds": ["#bf3989", "#0969da", "#8250df", "#1a7f37"],
+        "ink": ("#c2255c", "#5b4fd6"),
     },
 }
 
@@ -111,6 +113,11 @@ def _hex(rgb: tuple[float, float, float]) -> str:
     return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(v * 255)))) for v in rgb)
 
 
+def _rgb(hex_color: str) -> tuple[float, float, float]:
+    hex_color = hex_color.lstrip("#")
+    return tuple(int(hex_color[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
 def _tune(rgb: tuple[float, float, float], theme: str) -> str:
     """Make the sampled colour readable on the theme background."""
     r, g, b = (v / 255 for v in rgb)
@@ -122,6 +129,33 @@ def _tune(rgb: tuple[float, float, float], theme: str) -> str:
         s = min(1.0, s * 1.4)
         l = min(0.6, max(0.22, l * 0.52))
     return _hex(colorsys.hls_to_rgb(h, l, s))
+
+
+def prepare_lineart(path: Path, cols: int, rows: int, crop: list[int] | None = None) -> dict:
+    """Line-art mode: dark strokes on white draw as dense glyphs, background blank.
+
+    Works on both themes (dense glyph = ink), rows are tinted with a vertical gradient.
+    """
+    img = Image.open(path).convert("L").filter(ImageFilter.GaussianBlur(0.8))
+    if crop:
+        img = img.crop(tuple(int(v) for v in crop))
+    lum = np.asarray(img.resize((cols, rows), Image.LANCZOS), dtype=np.float32) / 255.0
+    d = np.clip((1.0 - lum - 0.08) / 0.52, 0.0, 1.0)
+    levels = len(RAMP) - 1
+    glyphs = [
+        "".join(RAMP[int(round(d[r, c] * levels))] if d[r, c] > 0.02 else " " for c in range(cols))
+        for r in range(rows)
+    ]
+    out = {}
+    for theme in ("dark", "light"):
+        top, bottom = (_rgb(c) for c in PALETTE[theme]["ink"])
+        colors = []
+        for r in range(rows):
+            t = r / max(1, rows - 1)
+            fill = _hex(tuple(top[i] + (bottom[i] - top[i]) * t for i in range(3)))
+            colors.append([fill] * cols)
+        out[theme] = (glyphs, colors)
+    return out
 
 
 def prepare_art(path: Path, cols: int, rows: int, contrast: float, remove_bg: bool,
@@ -418,14 +452,20 @@ def main() -> int:
     host = str(cfg.get("host", "github"))
 
     ascii_cfg = cfg.get("ascii") or {}
-    art = prepare_art(
-        ROOT / cfg.get("avatar", "assets/avatar.png"),
+    ascii_args = dict(
         cols=int(ascii_cfg.get("cols", 44)),
         rows=int(ascii_cfg.get("rows", 28)),
-        contrast=float(ascii_cfg.get("contrast", 2.0)),
-        remove_bg=bool(ascii_cfg.get("remove_background", True)),
         crop=ascii_cfg.get("crop"),
     )
+    if str(ascii_cfg.get("mode", "photo")) == "lineart":
+        art = prepare_lineart(ROOT / cfg.get("avatar", "assets/avatar.png"), **ascii_args)
+    else:
+        art = prepare_art(
+            ROOT / cfg.get("avatar", "assets/avatar.png"),
+            contrast=float(ascii_cfg.get("contrast", 2.0)),
+            remove_bg=bool(ascii_cfg.get("remove_background", True)),
+            **ascii_args,
+        )
     panel = render_panel(cfg)
     align = str(cfg.get("panel_align", "center"))
 

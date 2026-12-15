@@ -1,19 +1,23 @@
 # Profile README 配置 —— 改这里，然后重新运行 generate.py 即可
 
-username: Durian2005 # GitHub 用户名（脚本用它拉 GitHub API 数据）
+username: Durian2005 # GitHub 用户名
 handle: durian2005 # 面板标题行左边的名字（显示为 durian2005@github）
 host: github # 面板标题行右边的名字
-avatar: assets/avatar.png # 头像原图，替换后重跑脚本就会重新生成字符画
+avatar: assets/bear.jpg # 左侧字符画的源图，替换后重跑脚本就会重新生成
 panel_align: center # 信息面板相对字符画的竖向对齐：center（居中）或 top（顶对齐）
 
-# 字符画参数（换头像后如果效果不好，可以调 cols / contrast / remove_background）
+# 字符画参数
+#   mode: lineart —— 适用于白底黑线的线稿图（如自嘲熊）：线条用彩色字符画出来，白底留空
+#   mode: photo   —— 适用于照片/插画：按明暗转字符，并取原图颜色
 ascii:
-  cols: 44 # 宽度（字符数）
-  rows: 28 # 高度（行数）。比正方形自然高度略高一点，人物五官更清楚
-  contrast: 2.0 # 局部对比度增强倍数，1.5 ~ 2.8 之间调
-  remove_background: true # 自动抠掉蓝/绿色背景，抠不干净可设 false
+  mode: lineart
+  cols: 50 # 宽度（字符数）
+  rows: 19 # 高度（行数）；正方形图 rows ≈ cols × 0.37 时比例不变形
+  contrast: 2.0 # 仅 photo 模式使用：局部对比度增强倍数，1.5 ~ 2.8
+  remove_background: true # 仅 photo 模式使用：自动抠掉蓝/绿背景
+  # crop: [0, 0, 1206, 1151]   # 可选：裁剪原图 [左, 上, 右, 下]，像素坐标
 
-# 面板内容：每个 section 是一组条目；带 title 的会画一条带标题的分隔线
+# 面板内容：每个 section 是一组条目；带 title 的会画一条带 ◆ 的分隔线
 # 条目格式: [标签, 值]。支持中文，右侧按显示宽度对齐。
 sections:
   - items:
