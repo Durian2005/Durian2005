@@ -7,12 +7,12 @@ avatar: assets/bear.jpg # 左侧字符画的源图，替换后重跑脚本就会
 panel_align: center # 信息面板相对字符画的竖向对齐：center（居中）或 top（顶对齐）
 
 # 字符画参数
-#   mode: lineart —— 适用于白底黑线的线稿图（如自嘲熊）：线条用彩色字符画出来，白底留空
+#   mode: lineart —— 适用于白底黑线的线稿图（如自嘲熊）：线条用黑白等宽字符画出，白边自动裁掉
 #   mode: photo   —— 适用于照片/插画：按明暗转字符，并取原图颜色
 ascii:
   mode: lineart
-  cols: 50 # 宽度（字符数）
-  rows: 19 # 高度（行数）；正方形图 rows ≈ cols × 0.37 时比例不变形
+  cols: 60 # 宽度（字符数）
+  rows: 23 # 高度（行数）；正方形图 rows ≈ cols × 0.37 时比例不变形
   contrast: 2.0 # 仅 photo 模式使用：局部对比度增强倍数，1.5 ~ 2.8
   remove_background: true # 仅 photo 模式使用：自动抠掉蓝/绿背景
   # crop: [0, 0, 1206, 1151]   # 可选：裁剪原图 [左, 上, 右, 下]，像素坐标

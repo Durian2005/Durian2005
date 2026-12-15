@@ -42,7 +42,7 @@ PALETTE = {
         "at": "#8b949e",
         "host": "#79c0ff",
         "diamonds": ["#f778ba", "#79c0ff", "#d2a8ff", "#7ee787"],
-        "ink": ("#ffb3c7", "#b8a6ff"),  # portrait gradient (top -> bottom)
+        "ink": "#e6edf3",  # line-art stroke colour
     },
     "light": {
         "fg": "#1f2328",
@@ -54,7 +54,7 @@ PALETTE = {
         "at": "#57606a",
         "host": "#0969da",
         "diamonds": ["#bf3989", "#0969da", "#8250df", "#1a7f37"],
-        "ink": ("#c2255c", "#5b4fd6"),
+        "ink": "#1f2328",
     },
 }
 
@@ -113,11 +113,6 @@ def _hex(rgb: tuple[float, float, float]) -> str:
     return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(v * 255)))) for v in rgb)
 
 
-def _rgb(hex_color: str) -> tuple[float, float, float]:
-    hex_color = hex_color.lstrip("#")
-    return tuple(int(hex_color[i:i + 2], 16) / 255 for i in (0, 2, 4))
-
-
 def _tune(rgb: tuple[float, float, float], theme: str) -> str:
     """Make the sampled colour readable on the theme background."""
     r, g, b = (v / 255 for v in rgb)
@@ -134,27 +129,34 @@ def _tune(rgb: tuple[float, float, float], theme: str) -> str:
 def prepare_lineart(path: Path, cols: int, rows: int, crop: list[int] | None = None) -> dict:
     """Line-art mode: dark strokes on white draw as dense glyphs, background blank.
 
-    Works on both themes (dense glyph = ink), rows are tinted with a vertical gradient.
+    Rendered in the theme's text colour so it reads as monochrome terminal art.
+    White margins are trimmed automatically unless an explicit crop is given.
     """
-    img = Image.open(path).convert("L").filter(ImageFilter.GaussianBlur(0.8))
+    img = Image.open(path).convert("L").filter(ImageFilter.GaussianBlur(0.6))
     if crop:
         img = img.crop(tuple(int(v) for v in crop))
+    else:
+        arr = np.asarray(img)
+        ys, xs = np.where(arr < 128)
+        if len(xs):
+            w, h = img.size
+            pad = 15
+            img = img.crop((
+                max(0, int(xs.min()) - pad), max(0, int(ys.min()) - pad),
+                min(w, int(xs.max()) + pad + 1), min(h, int(ys.max()) + pad + 1),
+            ))
+
     lum = np.asarray(img.resize((cols, rows), Image.LANCZOS), dtype=np.float32) / 255.0
-    d = np.clip((1.0 - lum - 0.08) / 0.52, 0.0, 1.0)
+    d = np.clip((1.0 - lum - 0.10) / 0.40, 0.0, 1.0) ** 0.75
     levels = len(RAMP) - 1
     glyphs = [
-        "".join(RAMP[int(round(d[r, c] * levels))] if d[r, c] > 0.02 else " " for c in range(cols))
+        "".join(RAMP[int(round(d[r, c] * levels))] if d[r, c] > 0.03 else " " for c in range(cols))
         for r in range(rows)
     ]
     out = {}
     for theme in ("dark", "light"):
-        top, bottom = (_rgb(c) for c in PALETTE[theme]["ink"])
-        colors = []
-        for r in range(rows):
-            t = r / max(1, rows - 1)
-            fill = _hex(tuple(top[i] + (bottom[i] - top[i]) * t for i in range(3)))
-            colors.append([fill] * cols)
-        out[theme] = (glyphs, colors)
+        fill = PALETTE[theme]["ink"]
+        out[theme] = (glyphs, [[fill] * cols for _ in range(rows)])
     return out
 
 
