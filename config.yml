@@ -1,0 +1,28 @@
+# Profile README 配置 —— 改这里，然后重新运行 generate.py 即可
+
+username: Durian2005 # GitHub 用户名（脚本用它拉 GitHub API 数据）
+handle: durian2005 # 面板标题行左边的名字（显示为 durian2005@github）
+host: github # 面板标题行右边的名字
+avatar: assets/avatar.png # 头像原图，替换后重跑脚本就会重新生成字符画
+panel_align: center # 信息面板相对字符画的竖向对齐：center（居中）或 top（顶对齐）
+
+# 字符画参数（换头像后如果效果不好，可以调 cols / contrast / remove_background）
+ascii:
+  cols: 44 # 宽度（字符数）
+  rows: 28 # 高度（行数）。比正方形自然高度略高一点，人物五官更清楚
+  contrast: 2.0 # 局部对比度增强倍数，1.5 ~ 2.8 之间调
+  remove_background: true # 自动抠掉蓝/绿色背景，抠不干净可设 false
+
+# 面板内容：每个 section 是一组条目；带 title 的会画一条带标题的分隔线
+# 条目格式: [标签, 值]。支持中文，右侧按显示宽度对齐。
+sections:
+  - items:
+      - [OS, "Windows 11, Harmony OS, Linux"]
+      - [Host, "南昌、南京"]
+      - [Languages.Programming, "C#, Python, Rust, JavaScript, SQL"]
+      - [Languages.Computer, "software development, cybersecurity"]
+      - [Languages.Real, "中文, English"]
+  - title: Contact
+    items:
+      - [Email, "dry200512@qq.com"]
+      - [GitHub, "github.com/Durian2005"]
