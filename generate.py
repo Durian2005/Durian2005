@@ -126,10 +126,17 @@ def _tune(rgb: tuple[float, float, float], theme: str) -> str:
     return _hex(colorsys.hls_to_rgb(h, l, s))
 
 
-def prepare_lineart(path: Path, cols: int, rows: int, crop: list[int] | None = None) -> dict:
-    """Line-art mode: dark strokes on white draw as dense glyphs, background blank.
+BLOCK_THRESHOLD = 0.40
+BLOCK_CHARS = {0: " ", 1: "\u2584", 2: "\u2580", 3: "\u2588"}
 
-    Rendered in the theme's text colour so it reads as monochrome terminal art.
+
+def prepare_lineart(path: Path, cols: int, rows: int, crop: list[int] | None = None,
+                    glyph: str = "block") -> dict:
+    """Line-art mode: dark strokes on white become monochrome symbols, background blank.
+
+    glyph='block': half-block cells (row = 2 vertical samples) -> crisp pixel look,
+                   eyes / mouth / hands stay readable.
+    glyph='ascii': density ramp (" .:-=+*#%@") for a classic ASCII feel.
     White margins are trimmed automatically unless an explicit crop is given.
     """
     img = Image.open(path).convert("L").filter(ImageFilter.GaussianBlur(0.6))
@@ -146,17 +153,35 @@ def prepare_lineart(path: Path, cols: int, rows: int, crop: list[int] | None = N
                 min(w, int(xs.max()) + pad + 1), min(h, int(ys.max()) + pad + 1),
             ))
 
-    lum = np.asarray(img.resize((cols, rows), Image.LANCZOS), dtype=np.float32) / 255.0
-    d = np.clip((1.0 - lum - 0.10) / 0.40, 0.0, 1.0) ** 0.75
-    levels = len(RAMP) - 1
-    glyphs = [
-        "".join(RAMP[int(round(d[r, c] * levels))] if d[r, c] > 0.03 else " " for c in range(cols))
-        for r in range(rows)
-    ]
+    if glyph == "block":
+        # one cell = 1 horizontal x 2 vertical samples
+        a = np.asarray(img.resize((cols, rows * 2), Image.LANCZOS), dtype=np.float32) / 255.0
+        d = 1.0 - a
+        glyphs = []
+        for r in range(rows):
+            s = ""
+            for c in range(cols):
+                bits = (2 if d[2 * r, c] > BLOCK_THRESHOLD else 0)
+                bits |= (1 if d[2 * r + 1, c] > BLOCK_THRESHOLD else 0)
+                s += BLOCK_CHARS[bits]
+            glyphs.append(s)
+        metrics = {"cell": CELL, "line": 12.0}
+    else:
+        lum = np.asarray(img.resize((cols, rows), Image.LANCZOS), dtype=np.float32) / 255.0
+        d = np.clip((1.0 - lum - 0.10) / 0.40, 0.0, 1.0) ** 0.75
+        levels = len(RAMP) - 1
+        glyphs = [
+            "".join(RAMP[int(round(d[r, c] * levels))] if d[r, c] > 0.03 else " " for c in range(cols))
+            for r in range(rows)
+        ]
+        metrics = {"cell": CELL, "line": LINE}
+
     out = {}
     for theme in ("dark", "light"):
         fill = PALETTE[theme]["ink"]
         out[theme] = (glyphs, [[fill] * cols for _ in range(rows)])
+    metrics["block"] = glyph == "block"
+    out["metrics"] = metrics
     return out
 
 
@@ -204,6 +229,7 @@ def prepare_art(path: Path, cols: int, rows: int, contrast: float, remove_bg: bo
     return {
         "dark": (dark_glyphs, dark_colors),
         "light": (light_glyphs, light_colors),
+        "metrics": {"cell": CELL, "line": LINE, "block": False},
     }
 
 
@@ -257,36 +283,15 @@ def _esc(ch: str) -> str:
     return html.escape(ch, quote=False)
 
 
-def _build_rows(art: dict, panel: list[str], theme: str, handle: str, host: str,
-                align: str) -> list[dict]:
-    """Lay out art cells and panel characters into an absolute grid of styled runs."""
+def _panel_cells(panel: list[str], theme: str, handle: str, host: str):
+    """Turn panel lines into coloured cells: (column, char, fill, bold)."""
     pal = PALETTE[theme]
-    glyphs, colors = art[theme]
-    art_rows = len(glyphs)
-    art_cols = len(glyphs[0])
-    gap = 2
-    offset = 0
-    if align == "center" and len(panel) < art_rows:
-        offset = (art_rows - len(panel)) // 2
-    rows = max(art_rows, offset + len(panel))
-
-    out: list[dict] = []
-    # portrait cells
-    for r in range(art_rows):
-        cells = []
-        for c in range(art_cols):
-            ch = glyphs[r][c]
-            if ch != " ":
-                cells.append((c, ch, colors[r][c], False))
-        out.append({"row": r, "cells": cells})
-
-    # panel rows: colour by kind
     header_prefix = f"{handle}@{host} "
     diamond_idx = 0
-    for i, line in enumerate(panel):
-        r = offset + i
-        cells: list[tuple[int, str, str, bool]] = []
-        col = art_cols + gap
+    rows = []
+    for line in panel:
+        cells = []
+        col = 0
 
         def put(text: str, fill: str, bold: bool = False) -> None:
             nonlocal col
@@ -301,13 +306,11 @@ def _build_rows(art: dict, panel: list[str], theme: str, handle: str, host: str,
             put(host, pal["host"], True)
             put(line[len(header_prefix) - 1:], pal["dash"])
         elif line.lstrip().startswith("\u25c6 "):
-            # rebuild: indent + diamond + space + title + space + dashes
             solid = line.index("\u25c6")
             put(line[:solid], pal["dim"])
             put("\u25c6", pal["diamonds"][diamond_idx % len(pal["diamonds"])])
             diamond_idx += 1
             rest = line[solid + 1:]
-            # title is up to the space that precedes the trailing dashes
             m = re.match(r"^( (.*?) )(-+)$", rest)
             if m:
                 put(m.group(1), pal["title"], True)
@@ -325,27 +328,33 @@ def _build_rows(art: dict, panel: list[str], theme: str, handle: str, host: str,
                 put(" " + m.group("value"), pal["fg"])
             else:
                 put(line, pal["fg"])
-        # merge into the row
-        existing = out[r]["cells"] if r < len(out) else []
-        out_r = {"row": r, "cells": existing + cells}
-        if r < len(out):
-            out[r] = out_r
-        else:
-            out.append(out_r)
-    return out
+        rows.append(cells)
+    return rows
 
 
 def build_svg(art: dict, panel: list[str], theme: str, handle: str, host: str,
               align: str) -> str:
-    pal = PALETTE[theme]
-    rows = _build_rows(art, panel, theme, handle, host, align)
-    max_col = max((c for row in rows for c, *_ in row["cells"]), default=0)
-    total_rows = len(rows)
-    width = int(PAD * 2 + (max_col + 1) * CELL + 4)
-    height = int(PAD * 2 + total_rows * LINE + 4)
-    base_y = PAD + LINE * 0.74
+    glyphs, colors = art[theme]
+    art_rows, art_cols = len(glyphs), len(glyphs[0])
+    metrics = art.get("metrics") or {"cell": CELL, "line": LINE}
+    acell, aline = float(metrics["cell"]), float(metrics["line"])
 
-    parts: list[str] = [
+    panel_rows = _panel_cells(panel, theme, handle, host)
+    panel_cols = max((disp_w(line) for line in panel), default=0)
+    gap = 2 * CELL
+    art_w = art_cols * acell
+    art_h = art_rows * aline
+    panel_h = len(panel_rows) * LINE
+    content_h = max(art_h, panel_h)
+    art_y0 = (content_h - art_h) / 2 if align == "center" else 0.0
+    panel_y0 = (content_h - panel_h) / 2 if align == "center" else 0.0
+
+    width = int(PAD * 2 + art_w + gap + panel_cols * CELL + 4)
+    height = int(PAD * 2 + content_h + 4)
+    art_x0 = PAD
+    panel_x0 = PAD + art_w + gap
+
+    parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}" role="img" aria-label="{html.escape(handle)}@'
         f'{html.escape(host)} terminal profile card">',
@@ -354,29 +363,37 @@ def build_svg(art: dict, panel: list[str], theme: str, handle: str, host: str,
         f'\'DejaVu Sans Mono\', \'Liberation Mono\', monospace" font-size="{FONT_SIZE}" '
         f'xml:space="preserve">',
     ]
-    for row in rows:
-        y = base_y + row["row"] * LINE
-        cells = sorted(row["cells"], key=lambda t: t[0])
-        # group consecutive cells that share fill + bold into one <text> with an x list
-        run: list[tuple[int, str, str, bool]] = []
+
+    def emit(cells, x0: float, y: float, cell: float, stroke: float = 0.0) -> None:
+        run = []
 
         def flush() -> None:
             if not run:
                 return
             fill, bold = run[0][2], run[0][3]
-            xs = " ".join(f"{PAD + c * CELL:.1f}" for c, *_ in run)
+            xs = " ".join(f"{x0 + c * cell:.1f}" for c, *_ in run)
             text = "".join(_esc(ch) for _, ch, _, _ in run)
             weight = ' font-weight="600"' if bold else ""
-            parts.append(f'<text x="{xs}" y="{y:.1f}" fill="{fill}"{weight}>{text}</text>')
+            pen = f' stroke="{fill}" stroke-width="{stroke}" stroke-linejoin="round"' if stroke else ""
+            parts.append(f'<text x="{xs}" y="{y:.1f}" fill="{fill}"{weight}{pen}>{text}</text>')
             run.clear()
 
-        for cell in cells:
-            if run and cell[0] != run[-1][0] + 1:
+        for item in cells:
+            if run and (item[0] != run[-1][0] + 1 or item[2] != run[0][2] or item[3] != run[0][3]):
                 flush()
-            if run and (cell[2] != run[0][2] or cell[3] != run[0][3]):
-                flush()
-            run.append(cell)
+            run.append(item)
         flush()
+
+    for r in range(art_rows):
+        y = PAD + art_y0 + r * aline + aline * 0.78
+        row = [(c, glyphs[r][c], colors[r][c], False) for c in range(art_cols) if glyphs[r][c] != " "]
+        if row:
+            emit(row, art_x0, y, acell, stroke=0.4 if metrics.get("block") else 0.0)
+
+    for i, cells in enumerate(panel_rows):
+        if cells:
+            emit(sorted(cells, key=lambda t: t[0]), panel_x0, PAD + panel_y0 + i * LINE + LINE * 0.74, CELL)
+
     parts.append("</g>")
     parts.append("</svg>")
     return "\n".join(parts) + "\n"
@@ -460,7 +477,11 @@ def main() -> int:
         crop=ascii_cfg.get("crop"),
     )
     if str(ascii_cfg.get("mode", "photo")) == "lineart":
-        art = prepare_lineart(ROOT / cfg.get("avatar", "assets/avatar.png"), **ascii_args)
+        art = prepare_lineart(
+            ROOT / cfg.get("avatar", "assets/avatar.png"),
+            glyph=str(ascii_cfg.get("glyph", "block")),
+            **ascii_args,
+        )
     else:
         art = prepare_art(
             ROOT / cfg.get("avatar", "assets/avatar.png"),
